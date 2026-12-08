@@ -1,0 +1,76 @@
+name: Release do app Android
+
+# Gera o APK do app nativo (app-nativo/), assinado com a chave oficial, e publica numa
+# Release do GitHub. Dispara quando sobe uma tag "app-v<versão>", por exemplo:
+#   git tag app-v1.9 && git push origin app-v1.9
+# A versão do app vem de versionName/versionCode em app-nativo/app/build.gradle.kts:
+# suba os dois ANTES de criar a tag.
+#
+# Segredos necessários (Settings → Secrets and variables → Actions):
+#   ANDROID_KEYSTORE_BASE64  conteúdo de ~/android-build-tools/festa-sync.jks em base64
+#   ANDROID_KEYSTORE_SENHA   senha de ~/android-build-tools/festa-sync-keystore-senha.txt
+
+on:
+  push:
+    tags:
+      - "app-v*"
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: app-nativo
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+
+      # sem a chave oficial o APK sai com a de debug e não instala por cima da versão
+      # anterior: melhor falhar do que publicar isso
+      - name: Chave de assinatura
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_SENHA: ${{ secrets.ANDROID_KEYSTORE_SENHA }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_SENHA" ]; then
+            echo "::error::Faltam os segredos ANDROID_KEYSTORE_BASE64 e/ou ANDROID_KEYSTORE_SENHA"
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/festa-sync.jks"
+
+      - name: Gerar APK
+        env:
+          FESTA_KEYSTORE: ${{ runner.temp }}/festa-sync.jks
+          FESTA_KEYSTORE_SENHA: ${{ secrets.ANDROID_KEYSTORE_SENHA }}
+        run: ./gradlew assembleRelease testReleaseUnitTest
+
+      - name: Conferir assinatura
+        run: |
+          APK=app/build/outputs/apk/release/app-release.apk
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --print-certs "$APK" | tee assinatura.txt
+          # impressão digital da chave oficial (CN=Festa Sync)
+          grep -qi "2fe4e59ea7ea67ae6bcbca0d497b0ee01e2ebed4961cd567d201c8533a0312c1" assinatura.txt \
+            || { echo "::error::APK não está assinado com a chave oficial"; exit 1; }
+
+      - name: Publicar a Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSAO=$(jq -r '.elements[0].versionName' app/build/outputs/apk/release/output-metadata.json)
+          if [ "app-v$VERSAO" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::A tag é $GITHUB_REF_NAME mas o app está na versão $VERSAO (build.gradle.kts)"
+            exit 1
+          fi
+          cp app/build/outputs/apk/release/app-release.apk "FestaSync-$VERSAO.apk"
+          gh release create "$GITHUB_REF_NAME" "FestaSync-$VERSAO.apk" \
+            --title "Festa Sync $VERSAO (Android)" \
+            --notes "Baixe o FestaSync-$VERSAO.apk no celular e toque nele pra instalar (permita \"instalar apps desta fonte\"). Atualiza por cima da versão anterior sem perder nada." \
+            --latest

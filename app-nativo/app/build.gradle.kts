@@ -8,12 +8,16 @@ plugins {
 }
 
 // Mesma chave de assinatura do app antigo (android/build.sh), guardada FORA do git em
-// ~/android-build-tools. Sem ela o build ainda funciona, só que assinado com a chave de
-// debug (serve pra testar, mas não instala por cima de uma versão assinada com a oficial).
+// ~/android-build-tools. No GitHub Actions (.github/workflows/app-release.yml) ela vem dos
+// segredos do repositório, pelas variáveis FESTA_KEYSTORE e FESTA_KEYSTORE_SENHA. Sem ela o
+// build ainda funciona, só que assinado com a chave de debug (serve pra testar, mas não
+// instala por cima de uma versão assinada com a oficial).
 val toolsDir = File(System.getProperty("user.home"), "android-build-tools")
-val keystoreFile = File(toolsDir, "festa-sync.jks")
+val keystoreFile = System.getenv("FESTA_KEYSTORE")?.let(::File) ?: File(toolsDir, "festa-sync.jks")
 val keystorePassFile = File(toolsDir, "festa-sync-keystore-senha.txt")
-val hasReleaseKey = keystoreFile.exists() && keystorePassFile.exists()
+val keystorePass: String? = System.getenv("FESTA_KEYSTORE_SENHA")
+    ?: keystorePassFile.takeIf { it.exists() }?.readText()?.trim()
+val hasReleaseKey = keystoreFile.exists() && keystorePass != null
 
 android {
     namespace = "dev.partykit.r0usis.festasync"
@@ -27,8 +31,8 @@ android {
         applicationId = "dev.partykit.r0usis.festasync.nativo"
         minSdk = 26
         targetSdk = 35
-        versionCode = 18
-        versionName = "1.8"
+        versionCode = 19
+        versionName = "1.9"
         // WebRTC (chat de voz) traz código nativo pra cada tipo de processador: fica só com os
         // de celular de verdade (arm) + x86_64 (emulador, pra testar)
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
@@ -37,11 +41,10 @@ android {
     signingConfigs {
         if (hasReleaseKey) {
             create("festa") {
-                val pass = keystorePassFile.readText().trim()
                 storeFile = keystoreFile
-                storePassword = pass
+                storePassword = keystorePass
                 keyAlias = "festasync"
-                keyPassword = pass
+                keyPassword = keystorePass
             }
         }
     }

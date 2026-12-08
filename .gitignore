@@ -2,3 +2,5 @@ node_modules/
 .partykit/
 data/
 android/build/
+.wrangler/
+*.apk
