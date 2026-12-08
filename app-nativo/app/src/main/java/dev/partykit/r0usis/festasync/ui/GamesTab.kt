@@ -46,22 +46,25 @@ private data class GameInfo(val key: String, val icon: ImageVector, val name: St
 private val GAMES = listOf(
     GameInfo("draw", FestaIcons.pencil, "Jogo de desenho", "Desenhe e a sala adivinha", ready = true),
     GameInfo("mimic", FestaIcons.mic, "Mimic Party", "Imite o som e ganhe a nota", ready = true),
-    GameInfo("hangman", FestaIcons.forca, "Forca", "Adivinhe a palavra letra por letra", ready = false),
+    GameInfo("hangman", FestaIcons.forca, "Forca", "Adivinhe a palavra letra por letra", ready = true),
     GameInfo("contexto", FestaIcons.target, "Jogo do Contexto", "Ache a palavra pela proximidade", ready = true),
-    GameInfo("stop", FestaIcons.wheel, "Roleta de categorias", "Stop com tema sorteado", ready = false),
-    GameInfo("2048", FestaIcons.grid, "2048", "Junte os números até 2048", ready = false),
+    GameInfo("stop", FestaIcons.wheel, "Roleta de categorias", "Stop com letra sorteada", ready = true),
+    GameInfo("2048", FestaIcons.grid, "2048", "Junte os números até 2048", ready = true),
 )
 
 /** tem convite de jogo esperando resposta minha (pra acender a aba Jogos) */
 fun hasGameInvite(vm: PartyViewModel): Boolean {
     val s = vm.state ?: return false
-    return vm.myId in s.drawGame.invitedIds || vm.myId in s.mimicGame.invitedIds || vm.myId in s.contextoGame.invitedIds
+    return vm.myId in s.drawGame.invitedIds || vm.myId in s.mimicGame.invitedIds || vm.myId in s.contextoGame.invitedIds ||
+        vm.myId in s.hangmanGame.invitedIds || vm.myId in s.stopGame.invitedIds
 }
 
 private fun invitedTo(vm: PartyViewModel, key: String): Boolean = when (key) {
     "draw" -> vm.myId in (vm.state?.drawGame?.invitedIds ?: emptyList())
     "mimic" -> vm.myId in (vm.state?.mimicGame?.invitedIds ?: emptyList())
     "contexto" -> vm.myId in (vm.state?.contextoGame?.invitedIds ?: emptyList())
+    "hangman" -> vm.myId in (vm.state?.hangmanGame?.invitedIds ?: emptyList())
+    "stop" -> vm.myId in (vm.state?.stopGame?.invitedIds ?: emptyList())
     else -> false
 }
 
@@ -70,23 +73,26 @@ private fun runningNow(vm: PartyViewModel, key: String): Boolean = when (key) {
     "draw" -> (vm.state?.drawGame?.phase ?: "idle") !in listOf("idle", "inviting", "finished")
     "mimic" -> (vm.state?.mimicGame?.phase ?: "idle") !in listOf("idle", "inviting", "finished")
     "contexto" -> (vm.state?.contextoGame?.phase ?: "idle") !in listOf("idle", "inviting", "finished")
-    else -> false
+    "hangman" -> (vm.state?.hangmanGame?.phase ?: "idle") !in listOf("idle", "inviting", "finished")
+    "stop" -> (vm.state?.stopGame?.phase ?: "idle") !in listOf("idle", "inviting", "finished")
+    else -> false // 2048 é solo: nunca "rola na sala"
 }
 
-private data class LiveInfo(val ids: List<String>, val names: Map<String, String>, val round: String)
+private data class LiveInfo(val ids: List<String>, val names: Map<String, String>, val progress: String)
 
 private fun liveInfo(vm: PartyViewModel, key: String): LiveInfo? {
     val s = vm.state ?: return null
     return when (key) {
-        "draw" -> s.drawGame.let { LiveInfo(it.order.ifEmpty { it.acceptedIds }, it.names, "${it.round}/3") }
-        "mimic" -> s.mimicGame.let { LiveInfo(it.order.ifEmpty { it.acceptedIds }, it.names, "${it.round}/${it.totalRounds}") }
-        "contexto" -> s.contextoGame.let { LiveInfo(it.order.ifEmpty { it.acceptedIds }, it.names, "${it.round}/5") }
+        "draw" -> s.drawGame.let { LiveInfo(it.order.ifEmpty { it.acceptedIds }, it.names, "RODADA ${it.round}/3") }
+        "mimic" -> s.mimicGame.let { LiveInfo(it.order.ifEmpty { it.acceptedIds }, it.names, "RODADA ${it.round}/${it.totalRounds}") }
+        "contexto" -> s.contextoGame.let { LiveInfo(it.order.ifEmpty { it.acceptedIds }, it.names, "RODADA ${it.round}/5") }
+        "hangman" -> s.hangmanGame.let { LiveInfo(it.order.ifEmpty { it.acceptedIds }, it.names, "RODADA ${hangmanShownRound(it)}/3") }
+        "stop" -> s.stopGame.let { LiveInfo(it.order.ifEmpty { it.acceptedIds }, it.names, "LETRA ${it.usedLetters.size}/26") }
         else -> null
     }
 }
 
-// 6e — lista de jogos com o que está rolando em destaque. Os que ainda não chegaram no app
-// aparecem com "No site" (dá pra jogar eles pelo site).
+// 6e — lista de jogos com o que está rolando em destaque.
 @Composable
 fun GamesTab(vm: PartyViewModel) {
     var open by rememberSaveable { mutableStateOf<String?>(null) }
@@ -94,6 +100,9 @@ fun GamesTab(vm: PartyViewModel) {
     if (open == "draw") { DrawGameScreen(vm) { open = null }; return }
     if (open == "mimic") { MimicGameScreen(vm) { open = null }; return }
     if (open == "contexto") { ContextoGameScreen(vm) { open = null }; return }
+    if (open == "hangman") { HangmanGameScreen(vm) { open = null }; return }
+    if (open == "stop") { StopGameScreen(vm) { open = null }; return }
+    if (open == "2048") { Game2048Screen(vm) { open = null }; return }
 
     val live = GAMES.firstOrNull { runningNow(vm, it.key) }
     LazyColumn(
@@ -160,7 +169,7 @@ private fun FeaturedGame(vm: PartyViewModel, g: GameInfo, onOpen: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
                     Box(Modifier.size(6.dp).clip(CircleShape).background(Festa.hot.copy(alpha = a)))
                     Spacer(Modifier.width(6.dp))
-                    Text("ROLANDO AGORA · RODADA ${info.round}", style = Festa.label.copy(color = Festa.hot, fontSize = 9.5.sp))
+                    Text("ROLANDO AGORA · ${info.progress}", style = Festa.label.copy(color = Festa.hot, fontSize = 9.5.sp))
                 }
             }
         }

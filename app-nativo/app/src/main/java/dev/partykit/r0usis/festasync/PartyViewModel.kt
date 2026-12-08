@@ -294,6 +294,55 @@ class PartyViewModel(app: Application) : AndroidViewModel(app), PartyConnection.
     fun contextoLeave() = connection.send("contextoLeave")
     fun contextoCancel() = connection.send("contextoCancel")
 
+    // ---------------- Forca (mesmas mensagens do site) ----------------
+    fun hangmanInvite(ids: List<String>) = connection.send("hangmanInvite", buildJsonObject { putJsonArray("to") { ids.forEach { add(it) } } })
+    fun hangmanRespond(accept: Boolean) = connection.send("hangmanRespond", buildJsonObject { put("accept", accept) })
+    fun hangmanBegin() = connection.send("hangmanBegin")
+    fun hangmanSetWord(word: String) = connection.send("hangmanSetWord", buildJsonObject { put("word", word.trim()) })
+    fun hangmanPickTheme(key: String) = connection.send("hangmanPickTheme", buildJsonObject { put("theme", key) })
+    fun hangmanGuess(letter: String) = connection.send("hangmanGuessLetter", buildJsonObject { put("letter", letter) })
+    fun hangmanLeave() = connection.send("hangmanLeave")
+    fun hangmanCancel() = connection.send("hangmanCancel")
+
+    // ---------------- Roleta de categorias / Stop (mesmas mensagens do site) ----------------
+    fun stopInvite(ids: List<String>) = connection.send("stopInvite", buildJsonObject { putJsonArray("to") { ids.forEach { add(it) } } })
+    fun stopRespond(accept: Boolean) = connection.send("stopRespond", buildJsonObject { put("accept", accept) })
+    fun stopBegin() = connection.send("stopBegin")
+    fun stopSetTheme(theme: String) = connection.send("stopSetTheme", buildJsonObject { put("theme", theme.trim().take(60)) })
+    fun stopPickLetter(letter: String) = connection.send("stopPickLetter", buildJsonObject { put("letter", letter) })
+    fun stopNextLetter() = connection.send("stopNextLetter")
+    fun stopLeave() = connection.send("stopLeave")
+    fun stopCancel() = connection.send("stopCancel")
+
+    // ---------------- 2048 (solo, só no aparelho; o recorde fica salvo) ----------------
+    // Fica aqui (e não na tela) pra partida não sumir quando a pessoa troca de aba.
+    var t2048Board by mutableStateOf(T2048.empty()); private set
+    var t2048Score by mutableIntStateOf(0); private set
+    var t2048Best by mutableIntStateOf(prefs.getInt("recorde2048", 0)); private set
+    var t2048Over by mutableStateOf(false); private set
+    var t2048Won by mutableStateOf(false); private set // já chegou no 2048 (dá pra continuar jogando)
+    var t2048Spawn by mutableIntStateOf(-1); private set // casa da peça que acabou de nascer (pra animar)
+    var t2048Moves by mutableIntStateOf(0); private set
+
+    fun t2048NewGame() {
+        val (b1, _) = T2048.spawn(T2048.empty())
+        val (b2, at) = T2048.spawn(b1)
+        t2048Board = b2; t2048Spawn = at
+        t2048Score = 0; t2048Over = false; t2048Won = false; t2048Moves++
+    }
+
+    fun t2048Move(dir: T2048.Dir) {
+        if (t2048Over) return
+        val r = T2048.move(t2048Board, dir)
+        if (!r.moved) return // bateu na borda: não gasta jogada nem nasce peça
+        val (b, at) = T2048.spawn(r.board)
+        t2048Board = b; t2048Spawn = at; t2048Moves++
+        t2048Score += r.gained
+        if (t2048Score > t2048Best) { t2048Best = t2048Score; prefs.edit().putInt("recorde2048", t2048Best).apply() }
+        if (!t2048Won && b.any { it >= 2048 }) t2048Won = true
+        if (!T2048.hasMovesLeft(b)) t2048Over = true
+    }
+
     fun drawInvite(ids: List<String>) = connection.send("gameInvite", buildJsonObject { putJsonArray("to") { ids.forEach { add(it) } } })
     fun drawRespond(accept: Boolean) = connection.send("gameRespond", buildJsonObject { put("accept", accept) })
     fun drawBegin() = connection.send("gameBegin")

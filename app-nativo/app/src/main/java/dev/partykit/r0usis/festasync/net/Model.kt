@@ -52,6 +52,8 @@ data class PlaybackState(
     val drawGame: DrawGame = DrawGame(),
     val mimicGame: MimicGame = MimicGame(),
     val contextoGame: ContextoGame = ContextoGame(),
+    val hangmanGame: HangmanGame = HangmanGame(),
+    val stopGame: StopGame = StopGame(),
 ) {
     val current: QueueItem? get() = queue.getOrNull(currentIndex)
 
@@ -137,6 +139,53 @@ data class ContextoGuess(val word: String = "", val norm: String = "", val rank:
 
 @Serializable
 data class ContextoResult(val word: String = "", val winnerId: String = "", val winnerName: String = "", val points: Int = 0, val guessCount: Int = 0)
+
+// Forca — espelho de defaultHangmanState() em party/server.js. A palavra secreta só o servidor
+// sabe; aqui chega só o tamanho e as letras já reveladas (null = ainda escondida).
+@Serializable
+data class HangmanGame(
+    val phase: String = "idle", // idle | inviting | setting | playing | roundEnd | finished
+    val hostId: String? = null,
+    val invitedIds: List<String> = emptyList(),
+    val acceptedIds: List<String> = emptyList(),
+    val order: List<String> = emptyList(),
+    val round: Int = 0,
+    val turnIndex: Int = 0,
+    val currentSetterId: String? = null,
+    val currentSetterName: String? = null,
+    val wordLength: Int = 0,
+    val guessedLetters: List<String> = emptyList(),
+    val wrongLetters: List<String> = emptyList(),
+    val revealedPattern: List<String?> = emptyList(),
+    val turnStartedAt: Long? = null,
+    val scores: Map<String, Int> = emptyMap(),
+    val names: Map<String, String> = emptyMap(),
+    val lastRoundResult: HangmanResult? = null,
+    val wordTheme: String? = null, // rótulo do tema quando a palavra foi sorteada; null = digitada
+)
+
+@Serializable
+data class HangmanResult(val won: Boolean = false, val word: String? = null, val setterId: String = "", val setterName: String = "", val setterPoints: Int = 0)
+
+// Roleta de categorias (Stop) — espelho de defaultStopGameState() em party/server.js. Quem tem a
+// vez sorteia a letra; o cronômetro de 30s é do servidor (passa a vez sozinho). A resposta é
+// falada, ninguém digita.
+@Serializable
+data class StopGame(
+    val phase: String = "idle", // idle | inviting | playing | finished
+    val hostId: String? = null,
+    val invitedIds: List<String> = emptyList(),
+    val acceptedIds: List<String> = emptyList(),
+    val order: List<String> = emptyList(),
+    val turnIndex: Int = 0,
+    val names: Map<String, String> = emptyMap(),
+    val theme: String = "",
+    val usedLetters: List<String> = emptyList(),
+    val currentLetter: String? = null,
+    val currentPickerId: String? = null,
+    val currentPickerName: String? = null,
+    val roundStartedAt: Long? = null,
+)
 
 /** as reações que dá pra mandar — a mesma lista do site e dos servidores */
 val REACTIONS = listOf("😂", "❤️", "🔥", "👏", "🎉", "😮", "😢")
